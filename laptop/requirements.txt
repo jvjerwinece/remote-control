@@ -1,0 +1,7 @@
+aiohttp
+mss
+Pillow
+pyautogui
+pyperclip
+pyotp
+psutil

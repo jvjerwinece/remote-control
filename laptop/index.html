@@ -1,0 +1,53 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>My Remote</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef2f6,#0f1b2a);--key:light-dark(#fff,#1d2e44);--ink:light-dark(#132238,#e6eef8);--on:#1668dc}
+*{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px system-ui}
+button,input,textarea,select{font:inherit;color:inherit;background:var(--key);border:0;border-radius:10px;padding:13px;min-width:0}
+button:active,.on{background:var(--on);color:#fff}main{flex:1;overflow:auto;padding:8px}section{display:none;flex-direction:column;gap:8px}section.show{display:flex}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}nav{display:flex;gap:4px;padding:6px}nav button{flex:1}
+#scr{width:100%;touch-action:none;border-radius:8px;min-height:180px;background:#000}#note{padding:4px 10px;min-height:1.6em}
+</style>
+<div id=note role=status></div><main>
+<section id=login class=show><h2>Connect to your laptop</h2><input id=pw type=password placeholder=Password><input id=otp inputmode=numeric maxlength=6 placeholder="6-digit code"><button id=go>Connect</button></section>
+<section id=screen><img id=scr alt="Laptop screen"><div class=g><button id=mode>Mode: touch</button><button id=hd>Sharp: off</button><button id=dbl>Double-click: off</button>
+<button data-m='{"t":"scroll","d":400}'>Scroll up</button><button data-m='{"t":"scroll","d":-400}'>Scroll down</button><button data-m='{"t":"right"}'>Right-click</button></div></section>
+<section id=keys><textarea id=txt rows=3 placeholder="Type here"></textarea><div class=g><button id=send>Type it</button><button id=cset>Copy to laptop</button><button id=cget>Get clipboard</button></div><div class=g id=kb></div></section>
+<section id=files><input type=file id=up><button id=ref>Refresh list</button><div id=list class=g></div></section>
+<section id=power><div id=stat></div><div class=g id=pw2></div></section>
+</main><nav hidden><button data-v=screen>Screen</button><button data-v=keys>Keys</button><button data-v=files>Files</button><button data-v=power>Power</button></nav>
+<script>
+const $=i=>document.getElementById(i);let ws,view='login',hd=false,trackpad=false,dbl=false,waiting=false,url;
+const send=m=>ws&&ws.readyState==1&&ws.send(JSON.stringify(m));
+const note=s=>$('note').textContent=s;
+function frame(){if(view=='screen'&&!document.hidden&&!waiting){waiting=true;send({t:'frame',hd})}}
+function show(v){view=v;document.querySelectorAll('section').forEach(s=>s.classList.toggle('show',s.id==v));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==v));frame();if(v=='files')send({t:'list'});if(v=='power')send({t:'status'})}
+function btn(box,label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;$(box).append(b)}
+$('go').onclick=()=>{ws=new WebSocket(location.origin.replace('http','ws')+'/ws');
+ws.onopen=()=>{send({password:$('pw').value,code:$('otp').value});$('pw').value=$('otp').value=''};
+ws.onclose=()=>{document.querySelector('nav').hidden=true;waiting=false;show('login')};
+ws.onmessage=e=>{if(typeof e.data!='string'){URL.revokeObjectURL(url);$('scr').src=url=URL.createObjectURL(e.data);return}
+const m=JSON.parse(e.data);
+if(m.t=='ok'){document.querySelector('nav').hidden=false;note('');show('screen')}
+if(m.t=='denied')note('Refused. Check password, wait for a new code, or wait 15 minutes after 5 failures.');
+if(m.t=='note')note(m.s);if(m.t=='status')$('stat').textContent=m.s;if(m.t=='clip')$('txt').value=m.s;
+if(m.t=='files'){$('list').textContent='';m.f.length?m.f.forEach(n=>btn('list',n,()=>send({t:'get',n}))):$('list').textContent='Put files in RemoteDrop on the laptop.'}
+if(m.t=='file'){if(window.Phone){Phone.save(m.n,m.d);note('Saved to Downloads')}else{const a=document.createElement('a');a.href='data:application/octet-stream;base64,'+m.d;a.download=m.n;a.click()}}}};
+$('scr').onload=$('scr').onerror=()=>{waiting=false;setTimeout(frame,60)};
+document.onvisibilitychange=frame;
+let s,last,timer,held;const sc=$('scr'),pos=e=>{const r=sc.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
+sc.oncontextmenu=e=>e.preventDefault();
+sc.onpointerdown=e=>{s=last=e;held=false;timer=setTimeout(()=>{held=true;send({t:'right',...(trackpad?{}:pos(e))})},600)};
+sc.onpointermove=e=>{if(!s)return;if(Math.hypot(e.clientX-s.clientX,e.clientY-s.clientY)>8)clearTimeout(timer);if(trackpad){send({t:'nudge',x:(e.clientX-last.clientX)*2,y:(e.clientY-last.clientY)*2});last=e}};
+sc.onpointerup=e=>{clearTimeout(timer);if(s&&!held&&Math.hypot(e.clientX-s.clientX,e.clientY-s.clientY)<8)send({t:dbl?'double':'click',...(trackpad?{}:pos(e))});s=null};
+sc.onpointercancel=()=>{clearTimeout(timer);s=null};
+$('mode').onclick=e=>{trackpad=!trackpad;e.target.textContent='Mode: '+(trackpad?'trackpad':'touch')};
+$('hd').onclick=e=>{hd=!hd;e.target.textContent='Sharp: '+(hd?'on':'off')};
+$('dbl').onclick=e=>{dbl=!dbl;e.target.textContent='Double-click: '+(dbl?'on':'off')};
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>send(JSON.parse(b.dataset.m)));
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+$('send').onclick=()=>send({t:'type',s:$('txt').value});$('cset').onclick=()=>send({t:'clipset',s:$('txt').value});$('cget').onclick=()=>send({t:'clipget'});
+for(const k of ['enter','backspace','tab','esc','delete','win','up','down','left','ctrl+c','ctrl+v','ctrl+z','ctrl+s','ctrl+a','ctrl+w','alt+tab','alt+f4','win+d','volumeup','volumedown','volumemute','playpause','prevtrack','nexttrack','right','f5','space'])btn('kb',k,()=>send({t:'keys',k:k.split('+')}));
+for(const a of ['lock','sleep','restart','shutdown','cancel'])btn('pw2',a=='cancel'?'Cancel shutdown':a,()=>{const b=event.target;if(a=='cancel'||b.classList.contains('on'))send({t:'power',a});else{note('Tap again to '+a);b.classList.add('on')}setTimeout(()=>b.classList.remove('on'),3000)});
+$('ref').onclick=()=>send({t:'list'});
+$('up').onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>1e7)return note('Limit is 10 MB');const r=new FileReader();r.onload=()=>send({t:'put',n:f.name,d:r.result.split(',')[1]});r.readAsDataURL(f);e.target.value=''};
+</script>
